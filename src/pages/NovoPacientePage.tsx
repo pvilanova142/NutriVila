@@ -256,11 +256,12 @@ export function NovoPacientePage() {
           navigate("/pacientes", { replace: true })
         }
       }, 700)
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Erro ao cadastrar paciente:", err)
       setError(
-        err?.message ||
-          "Ocorreu um erro ao salvar o cadastro do paciente. Tente novamente."
+        err instanceof Error && err.message
+          ? err.message
+          : "Ocorreu um erro ao salvar o cadastro do paciente. Tente novamente."
       )
       setSubmitting(false)
     }
@@ -300,7 +301,7 @@ export function NovoPacientePage() {
         <div
           role="tablist"
           aria-label="Abas do cadastro de paciente"
-          className="grid grid-cols-3 gap-2 rounded-2xl bg-white p-1.5 border border-[#6c873f]/15 shadow-xs"
+          className="grid grid-cols-3 gap-1 sm:gap-2 rounded-2xl bg-white p-1.5 border border-[#6c873f]/15 shadow-xs"
         >
           {tabs.map((tab) => {
             const Icon = tab.icon
@@ -313,14 +314,14 @@ export function NovoPacientePage() {
                 aria-selected={isActive}
                 onClick={() => setActiveTab(tab.key)}
                 className={cn(
-                  "flex items-center justify-center gap-2 rounded-xl py-3 px-3 text-xs sm:text-sm font-semibold transition-all",
+                  "flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl py-2.5 sm:py-3 px-2 sm:px-3 text-xs sm:text-sm font-semibold transition-all min-w-0",
                   isActive
                     ? "bg-[#6c873f] text-white shadow-sm shadow-[#6c873f]/25"
                     : "text-stone-600 hover:bg-[#6c873f]/10 hover:text-[#6c873f]"
                 )}
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                <span>{tab.label}</span>
+                <span className="truncate">{tab.label}</span>
               </button>
             )
           })}
@@ -398,7 +399,7 @@ export function NovoPacientePage() {
                     {/* Sexo (seleção única: Feminino, Masculino, Outro) */}
                     <div className="space-y-2">
                       <Label>Sexo</Label>
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                         {SEXO_OPTIONS.map((option) => {
                           const selected = sexo === option
                           return (
@@ -409,7 +410,7 @@ export function NovoPacientePage() {
                                 setSexo(selected ? "" : option)
                               }
                               className={cn(
-                                "h-11 rounded-lg border text-xs sm:text-sm font-medium transition-all",
+                                "h-11 px-2 rounded-lg border text-xs sm:text-sm font-medium transition-all truncate",
                                 selected
                                   ? "border-[#6c873f] bg-[#6c873f] text-white shadow-xs"
                                   : "border-stone-200 bg-white text-stone-700 hover:border-[#6c873f]/50 hover:bg-[#6c873f]/5"

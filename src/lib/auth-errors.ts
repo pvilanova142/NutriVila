@@ -1,17 +1,38 @@
-export function translateAuthError(error?: { message?: string; code?: string; status?: number } | null): string {
+export function translateAuthError(error?: unknown): string {
   if (!error) return "Ocorreu um erro inesperado. Tente novamente."
 
-  const msg = (error.message || "").toLowerCase()
-  const code = (error.code || "").toLowerCase()
+  const errObj =
+    typeof error === "object" && error !== null
+      ? (error as { message?: unknown; code?: unknown; status?: unknown })
+      : null
+
+  const rawMessage =
+    error instanceof Error
+      ? error.message
+      : typeof errObj?.message === "string"
+        ? errObj.message
+        : typeof error === "string"
+          ? error
+          : ""
+  const rawCode = typeof errObj?.code === "string" ? errObj.code : ""
+  const status = typeof errObj?.status === "number" ? errObj.status : undefined
+
+  const msg = rawMessage.toLowerCase()
+  const code = rawCode.toLowerCase()
 
   if (
     msg.includes("invalid email or password") ||
     msg.includes("invalid password") ||
     msg.includes("invalid credentials") ||
+    msg.includes("invalid login") ||
     code.includes("invalid_email_or_password") ||
     code.includes("invalid_credentials")
   ) {
     return "E-mail ou senha incorretos. Verifique seus dados e tente novamente."
+  }
+
+  if (msg.includes("invalid origin") || msg.includes("trusted origin")) {
+    return "Domínio ainda não autorizado na autenticação. Tente novamente em instantes."
   }
 
   if (
@@ -34,7 +55,7 @@ export function translateAuthError(error?: { message?: string; code?: string; st
     return "Por favor, informe um endereço de e-mail válido."
   }
 
-  if (msg.includes("too many requests") || error.status === 429) {
+  if (msg.includes("too many requests") || status === 429) {
     return "Muitas tentativas realizadas. Aguarde alguns instantes antes de tentar novamente."
   }
 
@@ -42,6 +63,6 @@ export function translateAuthError(error?: { message?: string; code?: string; st
     return "Erro de conexão com o servidor. Verifique sua internet e tente novamente."
   }
 
-  return error.message || "Não foi possível concluir a operação. Verifique seus dados e tente novamente."
+  return rawMessage || "Não foi possível concluir a operação. Verifique seus dados e tente novamente."
 }
 

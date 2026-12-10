@@ -100,9 +100,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refreshSession])
 
   const signOut = async () => {
-    await neonClient.auth.signOut()
-    setUser(null)
-    setNutricionista(null)
+    try {
+      await neonClient.auth.signOut()
+    } catch (err: unknown) {
+      console.error("Erro ao encerrar sessão:", err)
+    } finally {
+      setUser(null)
+      setNutricionista(null)
+    }
   }
 
   return (

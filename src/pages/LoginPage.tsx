@@ -58,7 +58,7 @@ export function LoginPage() {
 
       await refreshSession()
       navigate("/dashboard", { replace: true })
-    } catch (err: any) {
+    } catch (err: unknown) {
       setError(translateAuthError(err))
       setSubmitting(false)
     }

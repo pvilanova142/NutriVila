@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Link } from "react-router-dom"
+import { Link, useLocation } from "react-router-dom"
 import {
   AlertCircle,
   Calendar,
+  CheckCircle2,
   ChevronRight,
   Loader2,
   Plus,
@@ -72,7 +73,20 @@ function formatObjetivoSummary(
 }
 
 export function PacientesPage() {
+  const location = useLocation()
   const { user, nutricionista } = useAuth()
+  const stateSuccessMessage = (
+    location.state as { successMessage?: string } | null
+  )?.successMessage
+  const [showSuccess, setShowSuccess] = useState(Boolean(stateSuccessMessage))
+
+  useEffect(() => {
+    if (stateSuccessMessage) {
+      setShowSuccess(true)
+      const timer = setTimeout(() => setShowSuccess(false), 6000)
+      return () => clearTimeout(timer)
+    }
+  }, [stateSuccessMessage])
   const [pacientes, setPacientes] = useState<PacienteListItem[]>([])
   const [searchTerm, setSearchTerm] = useState("")
   const [loading, setLoading] = useState(true)
@@ -138,7 +152,7 @@ export function PacientesPage() {
       }))
 
       setPacientes(enriched)
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Erro ao buscar pacientes:", err)
       setError(
         "Não foi possível carregar a lista de pacientes. Tente novamente."
@@ -180,6 +194,15 @@ export function PacientesPage() {
             </Link>
           </Button>
         </div>
+
+        {showSuccess && stateSuccessMessage && (
+          <Alert variant="success" className="animate-in fade-in-50">
+            <CheckCircle2 className="h-4 w-4" />
+            <AlertDescription className="font-medium">
+              {stateSuccessMessage}
+            </AlertDescription>
+          </Alert>
+        )}
 
         {/* Barra de busca por nome no topo da listagem */}
         <div className="relative">

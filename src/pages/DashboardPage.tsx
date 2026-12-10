@@ -213,7 +213,7 @@ export function DashboardPage() {
         }
 
         setPacientesSemRetorno(semRetornoList)
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error("Erro ao carregar dados do dashboard:", err)
         setError(
           "Não foi possível carregar os indicadores em tempo real. Tente atualizar novamente."

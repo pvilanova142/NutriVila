@@ -103,14 +103,14 @@ export function AppLayout({ children }: AppLayoutProps) {
         </div>
       </aside>
 
-      {/* Menu Mobile (Overlay) */}
+      {/* Menu Mobile (Overlay — abre da direita para a esquerda) */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-40 flex md:hidden">
+        <div className="fixed inset-0 z-40 flex justify-end md:hidden">
           <div
             className="fixed inset-0 bg-stone-900/40 backdrop-blur-xs"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative z-50 flex w-64 flex-col bg-white h-full shadow-xl">
+          <aside className="relative z-50 flex w-72 max-w-[82vw] flex-col bg-white h-full shadow-2xl border-l border-[#6c873f]/15 animate-slide-in-right">
             <div className="flex h-20 items-center justify-between px-6 border-b border-stone-100">
               <Logo size="sm" />
               <button

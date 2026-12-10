@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react"
-import { Link, useLocation, useParams } from "react-router-dom"
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import {
   Activity,
   AlertCircle,
@@ -8,12 +8,11 @@ import {
   Check,
   CheckCircle2,
   Clock,
-  FileText,
   HeartPulse,
   Loader2,
   Plus,
   Save,
-  Sparkles,
+  Trash2,
   User,
   X,
 } from "lucide-react"
@@ -48,6 +47,8 @@ import {
 } from "@/lib/paciente-utils"
 import { MultiChoiceWithNoneAndCustom } from "@/components/MultiChoiceWithNoneAndCustom"
 import { WeightChart } from "@/components/WeightChart"
+import { PlanosAlimentaresSection } from "@/components/paciente/PlanosAlimentaresSection"
+import type { PlanoAlimentarRecord } from "@/lib/plano-alimentar-utils"
 
 type TabKey = "pessoal" | "clinico" | "habitos"
 
@@ -64,16 +65,10 @@ interface ConsultaRecord {
   created_at?: string
 }
 
-interface PlanoAlimentarRecord {
-  id: string
-  paciente_id: string
-  conteudo: unknown
-  created_at: string
-}
-
 export function PacientePerfilPage() {
   const { id } = useParams<{ id: string }>()
   const location = useLocation()
+  const navigate = useNavigate()
   const { user, nutricionista } = useAuth()
 
   const nutricionistaId = nutricionista?.id || user?.id
@@ -87,6 +82,7 @@ export function PacientePerfilPage() {
   )
 
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [notFound, setNotFound] = useState(false)
   const [activeTab, setActiveTab] = useState<TabKey>("pessoal")
 
@@ -141,8 +137,11 @@ export function PacientePerfilPage() {
 
   // Seção 3 — Planos alimentares
   const [planos, setPlanos] = useState<PlanoAlimentarRecord[]>([])
-  const [selectedPlano, setSelectedPlano] =
-    useState<PlanoAlimentarRecord | null>(null)
+
+  // Exclusão do cadastro do paciente
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
+  const [deletingPaciente, setDeletingPaciente] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
 
   useEffect(() => {
     if (stateSuccessMessage) {
@@ -159,6 +158,7 @@ export function PacientePerfilPage() {
     }
 
     setLoading(true)
+    setLoadError(null)
     setNotFound(false)
 
     try {
@@ -214,7 +214,11 @@ export function PacientePerfilPage() {
         .eq("paciente_id", id)
         .order("data_consulta", { ascending: false })
 
-      if (!consError && consData) {
+      if (consError) {
+        console.error("Erro ao carregar consultas:", consError.message)
+        throw new Error(consError.message)
+      }
+      if (consData) {
         setConsultas(consData as ConsultaRecord[])
       }
 
@@ -225,11 +229,18 @@ export function PacientePerfilPage() {
         .eq("paciente_id", id)
         .order("created_at", { ascending: false })
 
-      if (!planosError && planosData) {
+      if (planosError) {
+        console.error("Erro ao carregar planos alimentares:", planosError.message)
+        throw new Error(planosError.message)
+      }
+      if (planosData) {
         setPlanos(planosData as PlanoAlimentarRecord[])
       }
-    } catch (err) {
+    } catch (err: unknown) {
       console.error("Erro ao carregar perfil do paciente:", err)
+      setLoadError(
+        "Não foi possível carregar os dados do paciente. Tente novamente."
+      )
     } finally {
       setLoading(false)
     }
@@ -353,10 +364,12 @@ export function PacientePerfilPage() {
 
       setSaveSuccess("Alterações salvas com sucesso!")
       setTimeout(() => setSaveSuccess(null), 5000)
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Erro ao atualizar paciente:", err)
       setSaveError(
-        err?.message || "Não foi possível salvar as alterações. Tente novamente."
+        err instanceof Error && err.message
+          ? err.message
+          : "Não foi possível salvar as alterações. Tente novamente."
       )
     } finally {
       setSavingPaciente(false)
@@ -436,13 +449,72 @@ export function PacientePerfilPage() {
       }
 
       setIsModalOpen(false)
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Erro ao salvar consulta:", err)
       setConsultaError(
-        err?.message || "Não foi possível salvar a consulta. Tente novamente."
+        err instanceof Error && err.message
+          ? err.message
+          : "Não foi possível salvar a consulta. Tente novamente."
       )
     } finally {
       setSavingConsulta(false)
+    }
+  }
+
+  const reloadPlanos = useCallback(async () => {
+    if (!id) return
+    const { data: planosData, error: planosError } = await neonClient
+      .from("planos_alimentares")
+      .select("*")
+      .eq("paciente_id", id)
+      .order("created_at", { ascending: false })
+
+    if (!planosError && planosData) {
+      setPlanos(planosData as PlanoAlimentarRecord[])
+    }
+  }, [id])
+
+  const handleDeletePaciente = async () => {
+    if (!id || !nutricionistaId) return
+    setDeleteError(null)
+    setDeletingPaciente(true)
+
+    try {
+      // Remove registros vinculados antes de excluir o paciente para evitar erro de FK
+      const { error: planosErr } = await neonClient
+        .from("planos_alimentares")
+        .delete()
+        .eq("paciente_id", id)
+      if (planosErr) throw new Error(planosErr.message)
+
+      const { error: consultasErr } = await neonClient
+        .from("consultas")
+        .delete()
+        .eq("paciente_id", id)
+      if (consultasErr) throw new Error(consultasErr.message)
+
+      const { error: pacErr } = await neonClient
+        .from("pacientes")
+        .delete()
+        .eq("id", id)
+        .eq("nutricionista_id", nutricionistaId)
+      if (pacErr) throw new Error(pacErr.message)
+
+      navigate("/pacientes", {
+        replace: true,
+        state: {
+          successMessage: `Cadastro de ${nome || "paciente"} excluído com sucesso.`,
+        },
+      })
+    } catch (err: unknown) {
+      console.error("Erro ao excluir paciente:", err)
+      setDeleteError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Não foi possível excluir o cadastro do paciente. Tente novamente."
+      )
+    } finally {
+      setDeletingPaciente(false)
     }
   }
 
@@ -473,6 +545,22 @@ export function PacientePerfilPage() {
               </p>
             </div>
           </div>
+
+          {!loading && !loadError && !notFound && (
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              onClick={() => {
+                setDeleteError(null)
+                setIsDeleteModalOpen(true)
+              }}
+              className="self-start sm:self-auto"
+            >
+              <Trash2 className="h-4 w-4" />
+              Excluir Cadastro de Paciente
+            </Button>
+          )}
         </div>
 
         {showInitialSuccess && stateSuccessMessage && (
@@ -489,6 +577,18 @@ export function PacientePerfilPage() {
             <CardContent className="py-16 flex items-center justify-center gap-2 text-stone-500">
               <Loader2 className="h-5 w-5 animate-spin text-[#6c873f]" />
               <span>Carregando perfil do paciente...</span>
+            </CardContent>
+          </Card>
+        ) : loadError ? (
+          <Card className="border-red-200 bg-white shadow-sm">
+            <CardContent className="py-10 flex flex-col items-center gap-4 text-center">
+              <Alert variant="destructive" className="max-w-lg text-left">
+                <AlertCircle className="h-4 w-4" />
+                <AlertDescription>{loadError}</AlertDescription>
+              </Alert>
+              <Button type="button" variant="outline" onClick={loadAllData}>
+                Tentar novamente
+              </Button>
             </CardContent>
           </Card>
         ) : notFound ? (
@@ -513,7 +613,7 @@ export function PacientePerfilPage() {
               <div
                 role="tablist"
                 aria-label="Abas dos dados do paciente"
-                className="grid grid-cols-3 gap-2 rounded-2xl bg-white p-1.5 border border-[#6c873f]/15 shadow-xs"
+                className="grid grid-cols-3 gap-1 sm:gap-2 rounded-2xl bg-white p-1.5 border border-[#6c873f]/15 shadow-xs"
               >
                 {tabs.map((tab) => {
                   const Icon = tab.icon
@@ -526,14 +626,14 @@ export function PacientePerfilPage() {
                       aria-selected={isActive}
                       onClick={() => setActiveTab(tab.key)}
                       className={cn(
-                        "flex items-center justify-center gap-2 rounded-xl py-2.5 px-3 text-xs sm:text-sm font-semibold transition-all",
+                        "flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl py-2.5 px-2 sm:px-3 text-xs sm:text-sm font-semibold transition-all min-w-0",
                         isActive
                           ? "bg-[#6c873f] text-white shadow-sm shadow-[#6c873f]/25"
                           : "text-stone-600 hover:bg-[#6c873f]/10 hover:text-[#6c873f]"
                       )}
                     >
                       <Icon className="h-4 w-4 shrink-0" />
-                      <span>{tab.label}</span>
+                      <span className="truncate">{tab.label}</span>
                     </button>
                   )
                 })}
@@ -597,7 +697,7 @@ export function PacientePerfilPage() {
 
                         <div className="space-y-2">
                           <Label>Sexo</Label>
-                          <div className="grid grid-cols-3 gap-2">
+                          <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                             {SEXO_OPTIONS.map((option) => {
                               const selected = sexo === option
                               return (
@@ -608,7 +708,7 @@ export function PacientePerfilPage() {
                                     setSexo(selected ? "" : option)
                                   }
                                   className={cn(
-                                    "h-11 rounded-lg border text-xs sm:text-sm font-medium transition-all",
+                                    "h-11 px-2 rounded-lg border text-xs sm:text-sm font-medium transition-all truncate",
                                     selected
                                       ? "border-[#6c873f] bg-[#6c873f] text-white shadow-xs"
                                       : "border-stone-200 bg-white text-stone-700 hover:border-[#6c873f]/50 hover:bg-[#6c873f]/5"
@@ -1051,7 +1151,7 @@ export function PacientePerfilPage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="pt-5">
-                  <WeightChart consultas={consultas} />
+                  <WeightChart consultas={consultas} sexo={sexo} />
                 </CardContent>
               </Card>
 
@@ -1143,85 +1243,40 @@ export function PacientePerfilPage() {
             {/* =========================================================
                 SEÇÃO 3 — PLANOS ALIMENTARES
                ========================================================= */}
-            <section className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-bold text-stone-900 flex items-center gap-2">
-                    <FileText className="h-5 w-5 text-[#6c873f]" />
-                    Planos Alimentares
-                  </h2>
-                  <p className="text-xs sm:text-sm text-stone-500">
-                    Histórico de planos alimentares gerados para este paciente.
-                  </p>
-                </div>
-
-                <Button
-                  type="button"
-                  className="self-start sm:self-auto shadow-sm"
-                  title="Será implementado no próximo passo"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  Gerar Plano Alimentar
-                </Button>
-              </div>
-
-              <Card className="border-[#6c873f]/15 bg-white shadow-sm">
-                <CardContent className="pt-6">
-                  {planos.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-stone-200 bg-stone-50/60 p-8 text-center">
-                      <p className="text-sm font-medium text-stone-600">
-                        Nenhum plano alimentar gerado ainda
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      <ul className="divide-y divide-stone-100">
-                        {planos.map((plano) => {
-                          const isSelected = selectedPlano?.id === plano.id
-                          return (
-                            <li key={plano.id} className="py-2 first:pt-0 last:pb-0">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setSelectedPlano(isSelected ? null : plano)
-                                }
-                                className={cn(
-                                  "w-full flex items-center justify-between rounded-xl px-3.5 py-3 text-left transition-colors",
-                                  isSelected
-                                    ? "bg-[#6c873f]/10 text-[#4d622b]"
-                                    : "hover:bg-stone-50 text-stone-800"
-                                )}
-                              >
-                                <div className="flex items-center gap-2.5">
-                                  <FileText className="h-4 w-4 text-[#6c873f]" />
-                                  <span className="text-sm font-semibold">
-                                    Plano gerado em{" "}
-                                    {formatBrDate(plano.created_at)}
-                                  </span>
-                                </div>
-                                <span className="text-xs font-medium text-[#6c873f]">
-                                  {isSelected ? "Ocultar" : "Ver plano"}
-                                </span>
-                              </button>
-
-                              {isSelected && (
-                                <div className="mt-2 rounded-xl border border-stone-200 bg-stone-50 p-4 text-xs text-stone-700 overflow-x-auto">
-                                  <pre className="whitespace-pre-wrap font-sans">
-                                    {typeof plano.conteudo === "string"
-                                      ? plano.conteudo
-                                      : JSON.stringify(plano.conteudo, null, 2)}
-                                  </pre>
-                                </div>
-                              )}
-                            </li>
-                          )
-                        })}
-                      </ul>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            </section>
+            {id && (
+              <PlanosAlimentaresSection
+                planos={planos}
+                paciente={{
+                  id,
+                  nome,
+                  idade: calculatedAge,
+                  sexo,
+                  pesoAtual,
+                  alturaCm,
+                  objetivos,
+                  objetivoTexto,
+                  nivelAtividade,
+                  patologias,
+                  restricoesAlimentares,
+                  alergias,
+                  medicamentos,
+                  suplementos,
+                  refeicoesPorDia,
+                  horarioAcorda,
+                  horarioDorme,
+                  litrosAgua,
+                  atividadeFisica,
+                  atividadeFisicaDescricao,
+                  observacoes,
+                }}
+                pesoAtual={
+                  consultas.find((c) => c.peso != null)?.peso != null
+                    ? String(consultas.find((c) => c.peso != null)?.peso)
+                    : pesoAtual
+                }
+                onPlanoSaved={reloadPlanos}
+              />
+            )}
           </>
         )}
       </div>
@@ -1389,6 +1444,90 @@ export function PacientePerfilPage() {
                 </Button>
               </div>
             </form>
+          </Card>
+        </div>
+      )}
+      {/* =========================================================
+          MODAL — EXCLUIR CADASTRO DE PACIENTE
+         ========================================================= */}
+      {isDeleteModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/50 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-excluir-paciente-title"
+        >
+          <Card className="w-full max-w-md bg-white shadow-2xl border-red-200">
+            <CardHeader className="flex flex-row items-start justify-between border-b border-stone-100 pb-4">
+              <div className="space-y-1">
+                <CardTitle
+                  id="modal-excluir-paciente-title"
+                  className="text-lg font-bold text-stone-900 flex items-center gap-2"
+                >
+                  <Trash2 className="h-5 w-5 text-red-600" />
+                  Excluir Cadastro de Paciente
+                </CardTitle>
+                <CardDescription>
+                  Esta ação é permanente e não pode ser desfeita.
+                </CardDescription>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDeleteModalOpen(false)}
+                disabled={deletingPaciente}
+                className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-600"
+                aria-label="Fechar modal"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </CardHeader>
+
+            <CardContent className="pt-5 space-y-4">
+              {deleteError && (
+                <Alert variant="destructive">
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertDescription>{deleteError}</AlertDescription>
+                </Alert>
+              )}
+
+              <p className="text-sm text-stone-600">
+                Tem certeza que deseja excluir o cadastro de{" "}
+                <strong className="text-stone-900">
+                  {nome || "este paciente"}
+                </strong>
+                ? Todas as consultas e planos alimentares associados também serão
+                removidos.
+              </p>
+            </CardContent>
+
+            <div className="flex items-center justify-end gap-2 border-t border-stone-100 p-6 pt-4">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsDeleteModalOpen(false)}
+                disabled={deletingPaciente}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={handleDeletePaciente}
+                disabled={deletingPaciente}
+              >
+                {deletingPaciente ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Excluindo...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="h-4 w-4" />
+                    Confirmar exclusão
+                  </>
+                )}
+              </Button>
+            </div>
           </Card>
         </div>
       )}
